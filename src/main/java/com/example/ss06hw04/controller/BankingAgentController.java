@@ -1,6 +1,7 @@
 package com.example.ss06hw04.controller;
 
 import com.example.ss06hw04.tool.BankTransferTool;
+import com.example.ss06hw04.service.TransferSlotExtractor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
@@ -59,11 +60,14 @@ public class BankingAgentController {
 
     private final ChatClient chatClient;
     private final ChatMemory chatMemory;
+    private final TransferSlotExtractor slotExtractor;
 
     public BankingAgentController(ChatClient.Builder chatClientBuilder,
                                   ChatMemory chatMemory,
-                                  BankTransferTool bankTransferTool) {
+                                  BankTransferTool bankTransferTool,
+                                  TransferSlotExtractor slotExtractor) {
         this.chatMemory = chatMemory;
+        this.slotExtractor = slotExtractor;
         this.chatClient = chatClientBuilder
                 .defaultAdvisors(MessageChatMemoryAdvisor.builder(chatMemory).build())
                 .defaultTools(bankTransferTool)
@@ -87,9 +91,17 @@ public class BankingAgentController {
             }
         }
 
+        var slots = slotExtractor.extract(
+                request.senderAccountId(), rememberedMessages, request.message());
+        log.info("SLOTS [{}]: {}", request.conversationId(), slots.promptSnapshot());
+
         String answer = chatClient.prompt()
                 .system(SYSTEM_PROMPT + "\n\nsenderAccountId của phiên đã xác thực hiện tại: "
-                        + request.senderAccountId())
+                        + request.senderAccountId()
+                        + "\n\nTRẠNG THÁI SLOT ĐÃ CHUẨN HÓA TỪ CHAT MEMORY CHO LƯỢT NÀY:\n"
+                        + slots.promptSnapshot()
+                        + "\nNếu missingSlots=NONE, BẮT BUỘC gọi transfer_money ngay với đúng bốn giá trị trên."
+                        + " Nếu còn slot thiếu, không gọi tool và chỉ hỏi các slot đó.")
                 .user(request.message())
                 .advisors(advisor -> advisor.param(ChatMemory.CONVERSATION_ID, request.conversationId()))
                 .call()
